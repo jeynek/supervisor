@@ -6,7 +6,7 @@ on:
       version:
         description: "Supervisor version"
         type: string
-        default: "2026.12.2"
+        default: "2026.12.4"
       push:
         description: "Push image to GHCR"
         type: boolean
@@ -29,11 +29,12 @@ env:
   OWNER: ${{ github.repository_owner }}
   IMAGE: ghcr.io/${{ github.repository_owner }}/armv7-hassio-supervisor
   BASE_IMAGE: ghcr.io/${{ github.repository_owner }}/armv7-base-python:3.14-alpine3.24
-  VERSION: ${{ inputs.version || '2026.12.2' }}
+  WHEELS_IMAGE: ghcr.io/${{ github.repository_owner }}/armv7-supervisor-wheels
+  VERSION: ${{ inputs.version || '2026.12.4' }}
 
 jobs:
   build:
-    name: Build armv7 Supervisor ${{ inputs.version || '2026.12.2' }}
+    name: Build armv7 Supervisor ${{ inputs.version || '2026.12.4' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
     steps:
@@ -69,6 +70,13 @@ jobs:
             exit 1
           fi
 
+      - name: Compute wheelhouse revision (content hash)
+        id: wheels_hash
+        run: |
+          HASH=$(cat requirements.txt Dockerfile.wheels | sha256sum | cut -c1-16)
+          echo "hash=$HASH" >> "$GITHUB_OUTPUT"
+          echo "Wheelhouse: ${{ env.WHEELS_IMAGE }}:$HASH"
+
       - name: Restore cached armv7 wheels
         id: wheels_cache
         if: inputs.rebuild_wheels != true
@@ -77,8 +85,30 @@ jobs:
           path: wheels/musllinux
           key: supervisor-armv7-wheels-v1-${{ hashFiles('requirements.txt', 'Dockerfile.wheels') }}
 
+      - name: Check permanent wheelhouse in GHCR
+        id: wheels_ghcr
+        if: inputs.rebuild_wheels != true
+        env:
+          CACHE_HIT: ${{ steps.wheels_cache.outputs.cache-hit }}
+        run: |
+          IMG="${{ env.WHEELS_IMAGE }}:${{ steps.wheels_hash.outputs.hash }}"
+          if docker buildx imagetools inspect "$IMG" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Published wheelhouse present: $IMG"
+            if [ "$CACHE_HIT" != "true" ]; then
+              mkdir -p wheels/musllinux
+              CID=$(docker create "$IMG")
+              docker cp "$CID:/musllinux/." wheels/musllinux/
+              docker rm "$CID" >/dev/null
+              echo "Restored $(find wheels/musllinux -name '*.whl' | wc -l) wheels from GHCR"
+            fi
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "No published wheelhouse for $IMG yet"
+          fi
+
       - name: Build armv7 musllinux wheelhouse
-        if: steps.wheels_cache.outputs.cache-hit != 'true'
+        if: steps.wheels_cache.outputs.cache-hit != 'true' && steps.wheels_ghcr.outputs.exists != 'true'
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
@@ -91,6 +121,15 @@ jobs:
             BUILD_FROM=${{ env.BASE_IMAGE }}
           cache-from: type=registry,ref=ghcr.io/${{ env.OWNER }}/supervisor-wheels:buildcache
           cache-to: type=registry,ref=ghcr.io/${{ env.OWNER }}/supervisor-wheels:buildcache,mode=max
+
+      - name: Publish wheelhouse to GHCR (permanent reuse, never rebuild)
+        if: inputs.rebuild_wheels == true || steps.wheels_ghcr.outputs.exists != 'true'
+        run: |
+          IMG="${{ env.WHEELS_IMAGE }}:${{ steps.wheels_hash.outputs.hash }}"
+          docker buildx build -f Dockerfile.wheels --target export --platform linux/arm/v7 \
+            -t "$IMG" --push \
+            --cache-from type=registry,ref=ghcr.io/${{ env.OWNER }}/supervisor-wheels:buildcache \
+            --cache-to type=registry,ref=ghcr.io/${{ env.OWNER }}/supervisor-wheels:buildcache,mode=max .
 
       - name: Save armv7 wheels cache
         if: steps.wheels_cache.outputs.cache-hit != 'true'
