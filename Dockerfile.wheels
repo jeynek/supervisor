@@ -1,0 +1,40 @@
+ARG BUILD_FROM=ghcr.io/jeynek/armv7-base-python:3.14-alpine3.24
+FROM ${BUILD_FROM} AS wheels
+
+ENV CARGO_BUILD_JOBS=4 \
+    CARGO_NET_GIT_FETCH_WITH_CLI=true \
+    MAKEFLAGS=-j4 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# Build all Python requirements (including transitive dependencies) into a
+# local musllinux_1_2_armv7l wheelhouse. Supervisor is installed with
+# --no-build, so everything must be available as a wheel.
+RUN apk add --no-cache \
+        bash \
+        build-base \
+        ca-certificates \
+        cargo \
+        cmake \
+        curl \
+        git \
+        glib-dev \
+        libffi-dev \
+        linux-headers \
+        openssl-dev \
+        patchelf \
+        perl \
+        pkgconf \
+        rust \
+        yaml-dev \
+        zlib-dev
+
+WORKDIR /src
+COPY requirements.txt /src/requirements.txt
+
+RUN mkdir -p /wheels/musllinux \
+    && python -m pip install --upgrade setuptools wheel \
+    && pip wheel --wheel-dir /wheels/musllinux -r /src/requirements.txt
+
+FROM scratch AS export
+COPY --from=wheels /wheels/musllinux /musllinux

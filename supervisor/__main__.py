@@ -6,11 +6,6 @@ import logging
 from pathlib import Path
 import sys
 
-import zlib_fast
-
-# Enable fast zlib before importing supervisor
-zlib_fast.enable()
-
 # pylint: disable=wrong-import-position
 from supervisor import bootstrap  # noqa: E402
 from supervisor.dbus.const import SystemState  # noqa: E402

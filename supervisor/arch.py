@@ -16,7 +16,11 @@ ARCH_JSON: Path = Path(__file__).parent.joinpath("data/arch.json")
 MAP_CPU: dict[str, CpuArch] = {
     "armv8": CpuArch.AARCH64,
     "aarch64": CpuArch.AARCH64,
+    "armv7": CpuArch.ARMV7,
+    "armv6": CpuArch.ARMHF,
     "x86_64": CpuArch.AMD64,
+    "i386": CpuArch.I386,
+    "i686": CpuArch.I386,
 }
 
 

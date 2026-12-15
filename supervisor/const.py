@@ -31,7 +31,7 @@ SUPERVISOR_DOCKER_NAME: str = f"{DOCKER_PREFIX}_supervisor"
 URL_HASSIO_APPS = "https://github.com/home-assistant/apps"
 URL_HASSIO_APPS_LEGACY = "https://github.com/home-assistant/addons"
 URL_HASSIO_APPARMOR = "https://version.home-assistant.io/apparmor_{channel}.txt"
-URL_HASSIO_VERSION = "https://version.home-assistant.io/{channel}.json"
+URL_HASSIO_VERSION = "https://raw.githubusercontent.com/jeynek/operating-system/armv7/version/{channel}.json"
 
 SUPERVISOR_DATA = Path("/data")
 
@@ -442,8 +442,8 @@ ARCH_AARCH64 = "aarch64"
 ARCH_AMD64 = "amd64"
 ARCH_I386 = "i386"
 
-ARCH_ALL = [ARCH_AARCH64, ARCH_AMD64]
-ARCH_DEPRECATED = [ARCH_ARMHF, ARCH_ARMV7, ARCH_I386]
+ARCH_ALL = [ARCH_AARCH64, ARCH_ARMV7, ARCH_AMD64]
+ARCH_DEPRECATED = [ARCH_ARMHF, ARCH_I386]
 ARCH_ALL_COMPAT = ARCH_ALL + ARCH_DEPRECATED
 
 MACHINE_DEPRECATED = [
@@ -452,7 +452,6 @@ MACHINE_DEPRECATED = [
     "qemux86",
     "raspberrypi",
     "raspberrypi2",
-    "raspberrypi3",
     "raspberrypi4",
     "tinker",
 ]
@@ -619,7 +618,10 @@ class CpuArch(StrEnum):
     """Supported CPU architectures."""
 
     AARCH64 = "aarch64"
+    ARMHF = "armhf"
+    ARMV7 = "armv7"
     AMD64 = "amd64"
+    I386 = "i386"
 
 
 class FeatureFlag(StrEnum):

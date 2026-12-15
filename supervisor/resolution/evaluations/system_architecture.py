@@ -34,5 +34,4 @@ class EvaluateSystemArchitecture(EvaluateBase):
         return self.sys_supervisor.arch in {
             "i386",
             "armhf",
-            "armv7",
         }
