@@ -98,7 +98,7 @@ jobs:
             if [ "$CACHE_HIT" != "true" ]; then
               mkdir -p wheels/musllinux
               docker pull "$IMG" >/dev/null
-              CID=$(docker create "$IMG")
+              CID=$(docker create "$IMG" /bin/true)
               docker cp "$CID:/musllinux/." wheels/musllinux/
               docker rm "$CID" >/dev/null
               echo "Restored $(find wheels/musllinux -name '*.whl' | wc -l) wheels from GHCR"
@@ -116,7 +116,7 @@ jobs:
           mkdir -p wheels-seed/musllinux
           if docker buildx imagetools inspect "${{ env.WHEELS_IMAGE }}:latest" >/dev/null 2>&1; then
             docker pull "${{ env.WHEELS_IMAGE }}:latest" >/dev/null
-            CID=$(docker create "${{ env.WHEELS_IMAGE }}:latest")
+            CID=$(docker create "${{ env.WHEELS_IMAGE }}:latest" /bin/true)
             docker cp "$CID:/musllinux/." wheels-seed/musllinux/
             docker rm "$CID" >/dev/null
             echo "Seeded $(find wheels-seed/musllinux -name '*.whl' | wc -l) wheels from :latest"
