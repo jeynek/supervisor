@@ -97,6 +97,7 @@ jobs:
             echo "Published wheelhouse present: $IMG"
             if [ "$CACHE_HIT" != "true" ]; then
               mkdir -p wheels/musllinux
+              docker pull "$IMG" >/dev/null
               CID=$(docker create "$IMG")
               docker cp "$CID:/musllinux/." wheels/musllinux/
               docker rm "$CID" >/dev/null
@@ -107,27 +108,48 @@ jobs:
             echo "No published wheelhouse for $IMG yet"
           fi
 
-      - name: Build armv7 musllinux wheelhouse
-        if: steps.wheels_cache.outputs.cache-hit != 'true' && steps.wheels_ghcr.outputs.exists != 'true'
-        uses: docker/build-push-action@v7.4.0
-        with:
-          context: .
-          file: Dockerfile.wheels
-          platforms: linux/arm/v7
-          target: export
-          outputs: type=local,dest=wheels
-          push: false
-          build-args: |
-            BUILD_FROM=${{ env.BASE_IMAGE }}
-          cache-from: type=registry,ref=ghcr.io/${{ env.OWNER }}/supervisor-wheels:buildcache
-          cache-to: type=registry,ref=ghcr.io/${{ env.OWNER }}/supervisor-wheels:buildcache,mode=max
-
-      - name: Publish wheelhouse to GHCR (permanent reuse, never rebuild)
-        if: inputs.rebuild_wheels == true || steps.wheels_ghcr.outputs.exists != 'true'
+      - name: Prepare previous wheelhouse seed (incremental reuse)
+        id: wheels_seed
+        if: inputs.rebuild_wheels != true && steps.wheels_ghcr.outputs.exists != 'true'
         run: |
+          rm -rf wheels-seed
+          mkdir -p wheels-seed/musllinux
+          if docker buildx imagetools inspect "${{ env.WHEELS_IMAGE }}:latest" >/dev/null 2>&1; then
+            docker pull "${{ env.WHEELS_IMAGE }}:latest" >/dev/null
+            CID=$(docker create "${{ env.WHEELS_IMAGE }}:latest")
+            docker cp "$CID:/musllinux/." wheels-seed/musllinux/
+            docker rm "$CID" >/dev/null
+            echo "Seeded $(find wheels-seed/musllinux -name '*.whl' | wc -l) wheels from :latest"
+          else
+            echo "No :latest wheelhouse yet; building from scratch"
+          fi
+
+      - name: Build armv7 musllinux wheelhouse (incremental)
+        if: steps.wheels_cache.outputs.cache-hit != 'true' && steps.wheels_ghcr.outputs.exists != 'true'
+        env:
+          CACHE_HIT: ${{ steps.wheels_cache.outputs.cache-hit }}
+        run: |
+          mkdir -p wheels-seed/musllinux
+          docker buildx build --platform linux/arm/v7 -f Dockerfile.wheels --target export \
+            --build-context seed=./wheels-seed \
+            --output type=local,dest=wheels \
+            --build-arg BUILD_FROM="$BASE_IMAGE" \
+            --cache-from type=registry,ref=ghcr.io/${{ env.OWNER }}/supervisor-wheels:buildcache \
+            --cache-to type=registry,ref=ghcr.io/${{ env.OWNER }}/supervisor-wheels:buildcache,mode=max \
+            .
+
+      - name: Publish wheelhouse to GHCR (content+latest)
+        if: inputs.rebuild_wheels == true || steps.wheels_ghcr.outputs.exists != 'true'
+        env:
+          CACHE_HIT: ${{ steps.wheels_cache.outputs.cache-hit }}
+        run: |
+          mkdir -p wheels-seed/musllinux
+          if [ "$CACHE_HIT" = "true" ]; then SEED_CTX=./wheels; else SEED_CTX=./wheels-seed; fi
           IMG="${{ env.WHEELS_IMAGE }}:${{ steps.wheels_hash.outputs.hash }}"
           docker buildx build -f Dockerfile.wheels --target export --platform linux/arm/v7 \
-            -t "$IMG" --push \
+            --build-context seed="$SEED_CTX" \
+            --build-arg BUILD_FROM="$BASE_IMAGE" \
+            -t "$IMG" -t "${{ env.WHEELS_IMAGE }}:latest" --push \
             --cache-from type=registry,ref=ghcr.io/${{ env.OWNER }}/supervisor-wheels:buildcache \
             --cache-to type=registry,ref=ghcr.io/${{ env.OWNER }}/supervisor-wheels:buildcache,mode=max .
 

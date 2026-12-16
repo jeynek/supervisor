@@ -1,15 +1,19 @@
+# syntax=docker/dockerfile:1
 ARG BUILD_FROM=ghcr.io/jeynek/armv7-base-python:3.14-alpine3.24
 FROM ${BUILD_FROM} AS wheels
 
 ENV CARGO_BUILD_JOBS=4 \
     CARGO_NET_GIT_FETCH_WITH_CLI=true \
     MAKEFLAGS=-j4 \
-    PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 # Build all Python requirements (including transitive dependencies) into a
 # local musllinux_1_2_armv7l wheelhouse. Supervisor is installed with
 # --no-build, so everything must be available as a wheel.
+#
+# Incremental: a previous wheelhouse is mounted as build context "seed"
+# (source musllinux/). Its wheels are copied into the output directory and
+# reused via --find-links, so only new/changed packages get compiled.
 RUN apk add --no-cache \
         bash \
         build-base \
@@ -32,9 +36,16 @@ RUN apk add --no-cache \
 WORKDIR /src
 COPY requirements.txt /src/requirements.txt
 
-RUN mkdir -p /wheels/musllinux \
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    --mount=type=cache,target=/root/.cargo/registry,sharing=locked \
+    --mount=type=cache,target=/root/.cargo/git,sharing=locked \
+    --mount=type=bind,from=seed,source=musllinux,target=/seed-wheels,ro \
+    mkdir -p /wheels/musllinux \
     && python -m pip install --upgrade setuptools wheel \
-    && pip wheel --wheel-dir /wheels/musllinux -r /src/requirements.txt
+    && if [ -d /seed-wheels ]; then cp -a /seed-wheels/*.whl /wheels/musllinux/ 2>/dev/null || true; fi \
+    && echo "Seed wheels reused: $(find /wheels/musllinux -maxdepth 1 -name '*.whl' | wc -l)" \
+    && pip wheel --wheel-dir /wheels/musllinux --find-links /wheels/musllinux -r /src/requirements.txt \
+    && echo "Wheelhouse total: $(find /wheels/musllinux -maxdepth 1 -name '*.whl' | wc -l)"
 
 FROM scratch AS export
 COPY --from=wheels /wheels/musllinux /musllinux
